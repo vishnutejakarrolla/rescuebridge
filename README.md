@@ -1,3 +1,4 @@
+<<<<<<< HEAD
 # RescueBridge – AI Emergency Response & Action Platform
 
 Transform messy real-world emergency information (witness text, live voice dictation, and scene photos) into structured, verified, and actionable guidance using React, Vite, Tailwind CSS, Node.js, Express, Google Gemini AI (`@google/genai`), and MongoDB Atlas (`mongoose`), ready for Google Cloud Run.
@@ -75,3 +76,6 @@ gcloud run deploy rescuebridge \
   --set-env-vars NODE_ENV=production \
   --set-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest,MONGODB_URI=MONGODB_URI:latest
 ```
+=======
+# rescuebridge
+>>>>>>> 9cae4b8f9ff5883bb0fe6a99cebe664ef618dffd
