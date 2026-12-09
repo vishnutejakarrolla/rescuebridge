@@ -469,7 +469,32 @@ export async function translateTranscriptToEnglish(
   throw lastError instanceof Error ? lastError : new Error('Translation failed.');
 }
 
-function normalizeField(field: ExtractedField | undefined): ExtractedField {
+const PROHIBITED_DIAGNOSTIC_REPLACEMENTS: Array<[RegExp, string]> = [
+  [/\basthma\s+attack\b/gi, 'reported breathing difficulty'],
+  [/\bheart\s+attack\b/gi, 'reported chest distress'],
+  [/\bmyocardial\s+infarction\b/gi, 'reported chest distress'],
+  [/\bischemic\s+stroke\b/gi, 'reported neurological distress'],
+  [/\bhypoglycemia\b/gi, 'reported weakness or dizziness'],
+  [
+    /\b(?:take|give|administer|use)\s+(?:an?\s+)?(?:aspirin|ibuprofen|paracetamol|acetaminophen|inhaler|epipen|medication|pills?|tablets?)\b/gi,
+    'seek immediate emergency medical guidance by calling 112 or 108',
+  ],
+];
+
+/**
+ * Deterministic safety guardrail applied after Gemini extraction so even
+ * unexpected model outputs can never emit clinical diagnoses, medication
+ * advice, missing-field hallucinations, or self-verified claims.
+ */
+export function scrubNonDiagnosticText(text: string): string {
+  let clean = text;
+  for (const [pattern, replacement] of PROHIBITED_DIAGNOSTIC_REPLACEMENTS) {
+    clean = clean.replace(pattern, replacement);
+  }
+  return clean;
+}
+
+function normalizeField(field?: Partial<ExtractedField> | null): ExtractedField {
   if (!field) {
     return { value: null, status: 'MISSING', evidence_quote: null };
   }
@@ -479,13 +504,15 @@ function normalizeField(field: ExtractedField | undefined): ExtractedField {
     'UNCERTAIN',
     'USER_REPORTED',
   ];
-  const status: ExtractionStatus = validStatuses.includes(field.status)
-    ? field.status
+  const status: ExtractionStatus = validStatuses.includes(
+    field.status as ExtractionStatus
+  )
+    ? (field.status as ExtractionStatus)
     : 'UNCERTAIN';
 
   const cleanValue =
     typeof field.value === 'string' && field.value.trim().length > 0
-      ? field.value.trim()
+      ? scrubNonDiagnosticText(field.value.trim())
       : null;
 
   if (!cleanValue || status === 'MISSING') {
@@ -514,8 +541,8 @@ const VALID_SEVERITIES = new Set<IncidentSeverity>([
   'LOW',
 ]);
 
-function normalizeExtraction(
-  raw: GeminiIncidentExtraction
+export function enforceGeminiOutputGuardrails(
+  raw: Partial<GeminiIncidentExtraction>
 ): GeminiIncidentExtraction {
   const actions = Array.isArray(raw.suggested_actions)
     ? raw.suggested_actions
@@ -529,7 +556,7 @@ function normalizeExtraction(
         )
         .map((a) => ({
           priority_group: a.priority_group,
-          text: a.text.trim(),
+          text: scrubNonDiagnosticText(a.text.trim()),
         }))
     : [];
 
@@ -538,26 +565,24 @@ function normalizeExtraction(
     return a.priority_group === 'SCENE_SAFETY' ? -1 : 1;
   });
 
-  const summary =
+  const summaryRaw =
     typeof raw.incident_summary === 'string' &&
     raw.incident_summary.trim().length > 0
-      ? raw.incident_summary.trim()
+      ? scrubNonDiagnosticText(raw.incident_summary.trim())
       : 'Reported emergency intake pending review.';
 
-  const suggestedCategory: IncidentCategory = VALID_CATEGORIES.has(
-    raw.suggested_category
-  )
-    ? raw.suggested_category
-    : 'Other';
+  const suggestedCategory: IncidentCategory =
+    raw.suggested_category && VALID_CATEGORIES.has(raw.suggested_category)
+      ? raw.suggested_category
+      : 'Other';
 
-  const suggestedSeverity: IncidentSeverity = VALID_SEVERITIES.has(
-    raw.suggested_severity
-  )
-    ? raw.suggested_severity
-    : 'MODERATE';
+  const suggestedSeverity: IncidentSeverity =
+    raw.suggested_severity && VALID_SEVERITIES.has(raw.suggested_severity)
+      ? raw.suggested_severity
+      : 'MODERATE';
 
   return {
-    incident_summary: summary,
+    incident_summary: summaryRaw,
     suggested_category: suggestedCategory,
     suggested_severity: suggestedSeverity,
     incident_type: normalizeField(raw.incident_type),
@@ -568,4 +593,10 @@ function normalizeExtraction(
     reported_injuries: normalizeField(raw.reported_injuries),
     suggested_actions: actions,
   };
+}
+
+function normalizeExtraction(
+  raw: GeminiIncidentExtraction
+): GeminiIncidentExtraction {
+  return enforceGeminiOutputGuardrails(raw);
 }

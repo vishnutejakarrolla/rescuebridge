@@ -9,8 +9,10 @@ import { fileURLToPath } from 'node:url';
 import { getDatabaseStatus } from './db/connect.js';
 import {
   applyCorsPolicy,
+  applyResponseCompression,
   applySecurityHeaders,
   createRateLimiter,
+  sanitizeRequestInputs,
 } from './middleware/security.js';
 import { adminRouter } from './routes/admin.js';
 import { incidentsRouter } from './routes/incidents.js';
@@ -26,7 +28,9 @@ export function createApp() {
   app.set('trust proxy', 1);
   app.use(applySecurityHeaders);
   app.use(applyCorsPolicy);
+  app.use(applyResponseCompression);
   app.use(express.json({ limit: '2mb' }));
+  app.use(sanitizeRequestInputs);
 
   const mapsRateLimiter = createRateLimiter({
     keyPrefix: 'maps',

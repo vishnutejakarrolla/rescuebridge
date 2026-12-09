@@ -75,7 +75,6 @@ adminRouter.post(
   res.json({
     authenticated: true,
     admin,
-    token,
   });
 });
 

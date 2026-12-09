@@ -1,81 +1,62 @@
-<<<<<<< HEAD
-# RescueBridge – AI Emergency Response & Action Platform
+# RescueBridge — AI Emergency Response & Verification Platform
 
-Transform messy real-world emergency information (witness text, live voice dictation, and scene photos) into structured, verified, and actionable guidance using React, Vite, Tailwind CSS, Node.js, Express, Google Gemini AI (`@google/genai`), and MongoDB Atlas (`mongoose`), ready for Google Cloud Run.
+> **Challenge Alignment:** *"From Chaos to Action: The Gemini Life Bridge"*  
+> Transform messy witness text, multilingual voice recordings, scene photos, and GPS/map pins into structured, user-verified emergency reports and safety action checklists using React, Vite, Tailwind CSS, Node.js, Express, Google Gemini AI (`@google/genai`), OpenStreetMap/Leaflet, and MongoDB Atlas (`mongoose`).
 
-## Page Architecture
+## Core Safety Guarantees
 
-| Route | Page | Purpose |
+- **Zero Hallucinated Facts:** Missing fields stay strictly `null` / `MISSING`; hedged observations are marked `UNCERTAIN`.
+- **Human-Confirmed Before Saving:** Gemini organises intake data into an editable Step 3 verification screen. Reports are never persisted until the user reviews, edits, checks explicit confirmation, and clicks **Confirm & Submit**.
+- **Never Self-Verified:** Gemini cannot verify its own output, and ordinary clients cannot submit `INDEPENDENTLY_VERIFIED` field claims (`server/utils/incidentValidation.ts` clamps client claims).
+- **Non-Diagnostic Output:** Prompt rules plus deterministic post-extraction guardrails (`enforceGeminiOutputGuardrails` in [server/services/gemini.ts](server/services/gemini.ts)) block medical diagnoses and medication directives.
+- **Immediate Help First:** Urgent hazard advisories (downed wires, fuel/gas leaks, unresponsive injuries) and India's **`112`** emergency helpline remain immediately accessible on every page without waiting for AI. Submitting a report saves a structured record—it never falsely claims police, fire, or ambulance services were notified.
+
+## User Workflow Architecture
+
+```mermaid
+flowchart LR
+  S1["1. Create Report (Text / Voice / Photo / OSM Map)"] --> S2["2. Gemini AI Structuring (Draft Only)"]
+  S2 --> S3["3. Review, Edit & Confirm (Human Verification)"]
+  S3 --> S4["4. Submit Report (Incident ID + 5-Stage Timeline)"]
+  S4 --> MR["My Reports (Private Session Ownership)"]
+  S4 --> AD["Admin Portal (/admin · RBAC & Audit Log)"]
+```
+
+## Page Routes
+
+| Route | View | Purpose |
 | --- | --- | --- |
-| `/` | Landing Page | Mission statement, **Report Emergency** CTA, How It Works, Supported Categories, Safety & Privacy guardrails |
-| `/report` | Emergency Reporting | Text notes, Web Speech voice input, JPEG/PNG/WEBP upload (max 10 MB), category & GPS/location input, live urgent warnings |
-| `/verify/:id?` | AI Analysis & Verification | Gemini factual summary, missing data alerts, 4 evidence statuses (`Reported`, `User-confirmed`, `Independently verified`, `Unknown`), inline editing & confirmation |
-| `/dashboard` | Emergency Dashboard | Total incidents, category distribution, severity indicators, verification status, recent reports |
-| `/actions/:id?` | Action Center | Situation-specific safety instructions, India emergency contacts (`112`, `101`, `108`, `100`), structured report, share/export |
-| `/history` | Incident History | Search and filter saved reports by category, severity, and verification status |
-| `/admin` | Admin Portal | Role-protected overview stats, category map, filterable/paginated reports table, incident details & status audit log |
+| `/` | Home (`LandingPage`) | Mission statement, instant India helplines (`112`, `108`, `100`, `1098`), 4-step walkthrough, private session metrics |
+| `/report` | 4-Step Intake (`ReportPage`) | Category tiles, multilingual voice recorder & playback (`en`, `hi`, `te`, `pa`), client-optimized photo upload (JPEG/PNG/WEBP, 10 MB max), interactive OpenStreetMap + Overpass emergency services map, live safety advisories |
+| `/my-reports` | Private History (`MyReportsPage`) | Search/filter reports belonging strictly to the reporter session (`X-RescueBridge-Reporter-Token`) |
+| `/incidents/:id` | Tracking & Actions (`IncidentDetailPage`) | 5-stage persistent timeline (`Draft` → `AI Analysed` → `User Confirmed` → `Submitted` → `Closed`), editable checklist, export (`.md` / `.json`), explicit report closure |
+| `/dashboard` | Session Overview (`DashboardPage`) | Live category/status breakdown for the active reporter session |
+| `/admin` | Admin Portal (`AdminDashboardPage`) | Role-protected overview KPIs, interactive category map (`AdminMap`), filterable/sortable/paginated table, incident audit history, status workflow |
 
-## API Endpoints
+## Security, Performance & Accessibility
 
-- `GET /api/health` — Service health, Gemini key status, and MongoDB connection status
-- `GET /api/incidents` — List incidents with `?search=&category=&severity=&verificationStatus=` + dashboard aggregates
-- `GET /api/incidents/:id` — Fetch single incident by report ID
-- `POST /api/incidents` — Create an incident record directly
-- `POST /api/incidents/analyze` — Validate text/image (MIME + magic bytes + 10 MB limit), run Gemini structured extraction, and persist
-- `PATCH /api/incidents/:id` — Update extracted fields, confirmations, checklist items, notes, category, or severity
-- `DELETE /api/incidents/:id` — Delete an incident report
-- `POST /api/admin/login` — Authenticate authorized administrator and issue `HttpOnly` signed session cookie
-- `GET /api/admin/stats` — Role-protected real database KPIs (`totalReports`, `submittedToday`, `underReview`, `actionTaken`, `closed`, `byCategory`)
-- `GET /api/admin/reports` — Role-protected search, category/status/date filter, sorting, and pagination
-- `GET /api/admin/reports/:id` — Role-protected incident inspection with permission-gated uploaded evidence
-- `POST /api/admin/reports/:id/status` — Update administrative status (`Submitted` / `Under Review` / `Action Taken` / `Closed`) and append timestamped `audit_history` entry
+- **Security:** `GEMINI_API_KEY`, `MONGODB_URI`, and `ADMIN_ACCESS_KEY` stay strictly on Express; CSP, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy`, production HSTS, CORS allowlist, per-route rate limiting (`429`), recursive NoSQL/prototype-pollution sanitization (`sanitizeNoSqlObject`), magic-byte image & audio payload checks, IDOR `403` isolation, and signed `HttpOnly` admin RBAC cookies (`read_reports`, `manage_status`, `view_evidence`).
+- **Performance:** Route-level `React.lazy` code splitting + vendor chunks (`index` entry `< 70 kB`), client-side canvas downscaling for large camera photos (`src/utils/imageOptimize.ts`), Node native `gzip` response compression (`server/middleware/security.ts`), MongoDB compound indexes, single-pass `GET /api/incidents`, and bounded Overpass/Nominatim caches.
+- **Accessibility (WCAG 2.2 AA):** Global `:focus-visible` outlines, `"Skip to main content"` link, dynamic per-route `document.title`, high-contrast text (`> 4.5:1`), `Escape` + `Tab` modal focus trapping (`ExportModal`), `scope="col"` table headers, `aria-live` status updates, `ErrorBoundary`, and `prefers-reduced-motion` support.
 
-## Local Setup
+## Local Setup & Commands
 
-1. Create `.env` from `.env.example`:
-   ```bash
-   PORT=8080
-   NODE_ENV=development
-   GEMINI_API_KEY=your_gemini_api_key_here
-   MONGODB_URI=mongodb+srv://<username>:<password>@<cluster>.mongodb.net/rescuebridge?retryWrites=true&w=majority
-   ADMIN_ID=admin@rescuebridge.local
-   ADMIN_ACCESS_KEY=replace_with_strong_passcode
-   ```
-   *(If `MONGODB_URI` is omitted locally, RescueBridge falls back to an in-memory incident store. Set `ADMIN_SESSION_SECRET` in production; `ADMIN_ACCOUNTS_JSON` can optionally define multiple scoped admin accounts.)*
-
-### Maps & Geocoding (OpenStreetMap + Leaflet + Nominatim + Overpass)
-
-RescueBridge uses **Leaflet**, **React-Leaflet**, **OpenStreetMap standard tiles**, **Nominatim**, and the **OpenStreetMap Overpass API** for interactive map selection, GPS centering, draggable pins, address lookup, and viewing nearby hospitals, clinics, fire stations, and police stations—with **no Google Maps API key or billing required**.
-
-- **Attribution & Tile Policy:** Map tiles render with required `© OpenStreetMap contributors` attribution ([OpenStreetMap Tile Usage Policy](https://operations.osmfoundation.org/policies/tiles/)).
-- **Nominatim & Overpass Usage Policies:** Address search requires explicit submission (pressing Enter or clicking **Search**) rather than per-keystroke queries, marker reverse-geocoding runs only on `dragend`/click with debouncing (`400ms`), nearby facility queries are debounced (`650ms`) and cached on a `~110m` grid (`<= 1 req/sec`), and facility distances are straight-line ([Nominatim Usage Policy](https://operations.osmfoundation.org/policies/nominatim/)).
-- **Data Limitations & Production Scaling:** OpenStreetMap contributor records may be incomplete, temporarily unavailable, or closed; coordinate navigation links do not confirm open routes or service availability. Do not rely on public OSM tile, Nominatim, or Overpass servers as unlimited high-volume production infrastructure; host dedicated instances or switch to a commercial provider for heavy traffic.
-
-2. Install and run in development:
+1. Configure `.env` from `.env.example` (never commit `.env`):
+   - `GEMINI_API_KEY` (required for live AI analysis/transcription)
+   - `ADMIN_ID` / `ADMIN_ACCESS_KEY` (required for `/admin`)
+   - `MONGODB_URI` (optional locally; falls back cleanly to in-memory store when omitted)
+2. Run in two terminals or combined dev mode:
    ```bash
    npm install
-   npm run dev
+   npm run dev        # Combined server (:8080) + Vite client (:5173)
+   # Or separate terminals:
+   npm run dev:server
+   npm run dev:client
    ```
-   - Frontend: `http://localhost:5173`
-   - Backend API: `http://localhost:8080`
-
-3. Build and run production bundle:
+3. Run checks and production build:
    ```bash
    npm run typecheck
+   npm test
    npm run build
    npm start
    ```
-
-## Google Cloud Run Deployment
-
-```bash
-gcloud run deploy rescuebridge \
-  --source . \
-  --platform managed \
-  --allow-unauthenticated \
-  --set-env-vars NODE_ENV=production \
-  --set-secrets GEMINI_API_KEY=GEMINI_API_KEY:latest,MONGODB_URI=MONGODB_URI:latest
-```
-=======
-# rescuebridge
->>>>>>> 9cae4b8f9ff5883bb0fe6a99cebe664ef618dffd

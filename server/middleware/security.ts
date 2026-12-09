@@ -1,28 +1,142 @@
+import zlib from 'node:zlib';
 import type { NextFunction, Request, Response } from 'express';
 
 const REPORTER_TOKEN_REGEX = /^[A-Za-z0-9_-]{16,128}$/;
+
+const DANGEROUS_OBJECT_KEYS = new Set([
+  '__proto__',
+  'constructor',
+  'prototype',
+]);
 
 export interface ReporterRequest extends Request {
   reporterToken?: string;
 }
 
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "font-src 'self' https://fonts.gstatic.com data:",
+  "img-src 'self' data: blob: https://*.tile.openstreetmap.org",
+  "connect-src 'self' https://nominatim.openstreetmap.org https://overpass-api.de https://overpass.kumi.systems https://*.tile.openstreetmap.org",
+  "media-src 'self' blob: data:",
+  "object-src 'none'",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
+
 /**
- * Attaches strict HTTP security headers without breaking Leaflet/OpenStreetMap
- * tiles, microphone dictation/recording, or browser geolocation.
+ * Attaches strict HTTP security headers (CSP, HSTS in production, anti-clickjacking,
+ * MIME-sniffing protection, and minimal peripheral permissions).
  */
 export function applySecurityHeaders(
   _req: Request,
   res: Response,
   next: NextFunction
 ): void {
+  res.setHeader('Content-Security-Policy', CONTENT_SECURITY_POLICY);
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('X-Frame-Options', 'DENY');
   res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
   res.setHeader('Cross-Origin-Opener-Policy', 'same-origin');
+  res.setHeader('X-DNS-Prefetch-Control', 'off');
+  res.setHeader('X-Permitted-Cross-Domain-Policies', 'none');
   res.setHeader(
     'Permissions-Policy',
     'microphone=(self), geolocation=(self), camera=(), payment=()'
   );
+  if (process.env.NODE_ENV === 'production') {
+    res.setHeader(
+      'Strict-Transport-Security',
+      'max-age=31536000; includeSubDomains'
+    );
+  }
+  next();
+}
+
+/**
+ * Recursively strips MongoDB query operator keys (`$*`, dotted field paths)
+ * and prototype-pollution keys (`__proto__`, `constructor`, `prototype`).
+ */
+export function sanitizeNoSqlObject(value: unknown, depth = 0): unknown {
+  if (depth > 16 || value === null || value === undefined) {
+    return value;
+  }
+  if (Array.isArray(value)) {
+    return value.map((item) => sanitizeNoSqlObject(item, depth + 1));
+  }
+  if (typeof value === 'object') {
+    const clean: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (
+        DANGEROUS_OBJECT_KEYS.has(key) ||
+        key.startsWith('$') ||
+        key.includes('.')
+      ) {
+        continue;
+      }
+      clean[key] = sanitizeNoSqlObject(val, depth + 1);
+    }
+    return clean;
+  }
+  return value;
+}
+
+export function sanitizeRequestInputs(
+  req: Request,
+  _res: Response,
+  next: NextFunction
+): void {
+  if (req.body && typeof req.body === 'object') {
+    req.body = sanitizeNoSqlObject(req.body);
+  }
+  if (req.query && typeof req.query === 'object') {
+    const sanitized = sanitizeNoSqlObject(req.query) as Record<string, unknown>;
+    for (const k of Object.keys(req.query)) {
+      if (!(k in sanitized)) {
+        delete (req.query as Record<string, unknown>)[k];
+      }
+    }
+  }
+  next();
+}
+
+/**
+ * Lightweight zero-dependency gzip response compression for JSON/text/JS/CSS
+ * payloads >= 1024 bytes when accepted by the client.
+ */
+export function applyResponseCompression(
+  req: Request,
+  res: Response,
+  next: NextFunction
+): void {
+  const acceptEncoding = req.header('accept-encoding') ?? '';
+  if (!/\bgzip\b/i.test(acceptEncoding)) {
+    next();
+    return;
+  }
+
+  const originalJson = res.json.bind(res);
+  res.json = ((body: unknown) => {
+    const jsonText = JSON.stringify(body);
+    if (
+      Buffer.byteLength(jsonText, 'utf8') < 1024 ||
+      res.headersSent ||
+      res.getHeader('Content-Encoding')
+    ) {
+      return originalJson(body);
+    }
+
+    const compressed = zlib.gzipSync(Buffer.from(jsonText, 'utf8'));
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', String(compressed.length));
+    return res.send(compressed);
+  }) as Response['json'];
+
   next();
 }
 

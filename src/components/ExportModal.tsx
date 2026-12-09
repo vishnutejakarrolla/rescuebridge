@@ -18,6 +18,7 @@ export function ExportModal({ incident, isOpen, onClose }: ExportModalProps) {
   const [format, setFormat] = useState<'md' | 'json'>('md');
   const [copied, setCopied] = useState(false);
   const closeBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dialogPanelRef = useRef<HTMLDivElement | null>(null);
   const previousFocusRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -31,6 +32,24 @@ export function ExportModal({ incident, isOpen, onClose }: ExportModalProps) {
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
+        return;
+      }
+      if (e.key === 'Tab' && dialogPanelRef.current) {
+        const focusable = Array.from(
+          dialogPanelRef.current.querySelectorAll<HTMLElement>(
+            'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+          )
+        );
+        if (focusable.length === 0) return;
+        const first = focusable[0];
+        const last = focusable[focusable.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
@@ -82,7 +101,10 @@ export function ExportModal({ incident, isOpen, onClose }: ExportModalProps) {
       }}
       className="fixed inset-0 z-50 bg-[#202522]/40 flex items-center justify-center p-4"
     >
-      <div className="bg-[#FFFFFF] border border-[#E9EAE6] rounded-xl shadow-[0_12px_32px_rgba(32,37,34,0.12)] w-full max-w-2xl max-h-[84vh] flex flex-col overflow-hidden">
+      <div
+        ref={dialogPanelRef}
+        className="bg-[#FFFFFF] border border-[#E9EAE6] rounded-xl shadow-[0_12px_32px_rgba(32,37,34,0.12)] w-full max-w-2xl max-h-[84vh] flex flex-col overflow-hidden"
+      >
         <div className="px-6 py-4 border-b border-[#E9EAE6] flex items-center justify-between gap-3">
           <div>
             <h2

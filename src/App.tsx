@@ -1,6 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
-import { Navigate, Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { EmergencyBar } from './components/EmergencyBar';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LandingPage } from './pages/LandingPage';
 
 const AdminDashboardPage = lazy(() =>
@@ -48,6 +49,28 @@ import {
   loadIncidents,
   saveIncidents,
 } from './utils/storage';
+
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'RescueBridge — When Every Second Matters',
+  '/report': 'Report Emergency — RescueBridge',
+  '/my-reports': 'My Reports — RescueBridge',
+  '/history': 'My Reports — RescueBridge',
+  '/dashboard': 'Dashboard — RescueBridge',
+  '/admin': 'Admin Portal — RescueBridge',
+};
+
+function RouteTitleManager() {
+  const { pathname } = useLocation();
+  useEffect(() => {
+    if (pathname.startsWith('/incidents/')) {
+      document.title = 'Incident Details & Timeline — RescueBridge';
+      return;
+    }
+    document.title =
+      ROUTE_TITLES[pathname] ?? 'RescueBridge — When Every Second Matters';
+  }, [pathname]);
+  return null;
+}
 
 export function App() {
   const [incidents, setIncidents] = useState<IncidentRecord[]>(() =>
@@ -407,8 +430,11 @@ export function App() {
           {copySuccess ? 'Report summary copied to clipboard.' : ''}
         </div>
 
-        <Suspense fallback={routeFallback}>
-          <Routes>
+        <RouteTitleManager />
+
+        <ErrorBoundary>
+          <Suspense fallback={routeFallback}>
+            <Routes>
             <Route
               path="/"
               element={
@@ -471,7 +497,8 @@ export function App() {
             />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
-        </Suspense>
+          </Suspense>
+        </ErrorBoundary>
       </main>
 
       {exportTarget && (

@@ -54,8 +54,12 @@ describe('RescueBridge Backend Security & Validation', () => {
   it('sets strict HTTP security headers and handles malformed JSON cleanly', async () => {
     const res = await fetch(`${baseUrl}/api/health`);
     assert.equal(res.status, 200);
+    assert.ok(
+      res.headers.get('content-security-policy')?.includes("default-src 'self'")
+    );
     assert.equal(res.headers.get('x-content-type-options'), 'nosniff');
     assert.equal(res.headers.get('x-frame-options'), 'DENY');
+    assert.equal(res.headers.get('x-dns-prefetch-control'), 'off');
     assert.equal(
       res.headers.get('referrer-policy'),
       'strict-origin-when-cross-origin'

@@ -24,7 +24,7 @@ const HAZARD_RULES: Array<{
     id: 'fuel_gas',
     category: 'Fuel Leak / Gas Odor',
     pattern:
-      /\b(diesel|gas\s*leak|natural\s*gas|gasoline|petrol|fuel|propane|rotten\s*egg|fumes|chemical|vapor|smells?\s*like\s*(gas|diesel|fuel))\b/i,
+      /\b(diesel|gas\s*(leak|smell|odor)|natural\s*gas|gasoline|petrol|fuel|propane|rotten\s*egg|fumes|chemical|vapor|smells?\s*like\s*(gas|diesel|fuel))\b/i,
     guidance:
       'Move upwind immediately. Do not light matches, smoke, start vehicles, or flip electrical switches nearby.',
   },

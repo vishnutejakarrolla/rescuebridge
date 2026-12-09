@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { CATEGORY_META_LIST } from '../data/categories';
 import type { IncidentCategory } from '../types/incident';
+import { optimizeUploadedImageFile } from '../utils/imageOptimize';
 import { EXAMPLE_REPORT } from '../utils/storage';
 import {
   formatCoordinates,
@@ -218,20 +219,14 @@ export function IncidentIntake({
       return;
     }
 
-    onSelectFileChange(file);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = typeof reader.result === 'string' ? reader.result : null;
-      if (!dataUrl) {
-        setFileError('Could not read the selected image.');
-        return;
-      }
-      onAttachImage(file, dataUrl, resolvedMime);
-    };
-    reader.onerror = () => {
-      setFileError('Failed to read the selected image file.');
-    };
-    reader.readAsDataURL(file);
+    void optimizeUploadedImageFile(file, resolvedMime)
+      .then(({ file: optimizedFile, dataUrl, mimeType }) => {
+        onSelectFileChange(optimizedFile);
+        onAttachImage(optimizedFile, dataUrl, mimeType);
+      })
+      .catch(() => {
+        setFileError('Failed to read the selected image file.');
+      });
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
