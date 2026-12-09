@@ -1,0 +1,33 @@
+node_modules/
+dist/
+dist-server/
+.env
+.env.*
+.env.local
+*.log
+.DS_Store
+
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+dist-server/
+
+# Environment secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Temporary files
+*.tmp
